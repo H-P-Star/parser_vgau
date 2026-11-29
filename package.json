@@ -1,0 +1,38 @@
+{
+  "name": "lecture-recorder",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Запись онлайн-лекций по расписанию",
+  "author": "Lecture Recorder",
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/model.test.cjs",
+    "build:win": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "43.7.0",
+    "electron-builder": "26.0.12"
+  },
+  "build": {
+    "appId": "ru.lecture.recorder",
+    "productName": "LectureRecorder",
+    "artifactName": "LectureRecorder-${version}-win-${arch}.${ext}",
+    "files": ["src/**/*", "package.json"],
+    "extraResources": [
+      {"from": "build/schedule-parser", "to": "parser"},
+      {"from": "assets/media", "to": "media"},
+      {"from": "build/ffmpeg", "to": "ffmpeg"}
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "src/renderer/icon.ico"
+    },
+    "nsis": {
+      "shortcutName": "Лекции",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerLanguages": ["ru_RU", "en_US"]
+    }
+  }
+}

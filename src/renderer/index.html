@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <title>Лекции</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="ui.js" defer></script>
+</head>
+<body>
+  <header class="appbar">
+    <div class="brand"><span class="brand-icon" aria-hidden="true">▶</span><span>Лекции</span></div>
+    <div class="top-tools">
+      <span id="clock"></span>
+      <button type="button" id="convert-video">WebM → MP4</button>
+      <button type="button" id="open-folder">Папка записей</button>
+      <button type="button" id="open-settings">Настройки</button>
+    </div>
+  </header>
+  <main>
+    <section class="hero">
+      <div>
+        <h1>Расписание записей</h1>
+        <p id="source">Загрузите расписание сессии в PDF, DOC или DOCX.</p>
+      </div>
+      <div class="hero-tools">
+        <button type="button" id="refresh" hidden>Обновить</button>
+        <button type="button" id="import">Открыть файл</button>
+        <button type="button" class="primary" id="new">+ Добавить ссылку</button>
+      </div>
+    </section>
+    <p id="notice" role="status" hidden></p>
+    <p id="source-error" class="warning" role="status" hidden></p>
+    <section class="schedule" aria-label="Занятия">
+      <div class="toolbar">
+        <nav aria-label="Фильтр расписания">
+          <button type="button" data-filter="all" aria-pressed="true">Все <span></span></button>
+          <button type="button" data-filter="planned" aria-pressed="false">К записи <span></span></button>
+          <button type="button" data-filter="no-link" aria-pressed="false">Без ссылки <span></span></button>
+          <button type="button" data-filter="history" aria-pressed="false">История <span></span></button>
+        </nav>
+        <input id="search" type="search" placeholder="Найти занятие" aria-label="Поиск занятий">
+      </div>
+      <table>
+        <thead><tr><th scope="col">Дата и время</th><th scope="col">Дисциплина</th><th scope="col">Статус</th><th scope="col"><span class="sr-only">Действия</span></th></tr></thead>
+        <tbody id="jobs"></tbody>
+      </table>
+      <p id="empty">Занятий пока нет.</p>
+    </section>
+  </main>
+
+  <dialog id="job-dialog">
+    <form id="job-form">
+      <div class="dialog-head">
+        <h2 id="job-heading">Добавить ссылку</h2>
+        <button type="button" data-close="job-dialog" aria-label="Закрыть">×</button>
+      </div>
+      <label>Название<input name="title" maxlength="240" required placeholder="Название лекции"></label>
+      <label>Ссылка на трансляцию<input name="url" type="url" placeholder="https://…" spellcheck="false"></label>
+      <div class="form-columns">
+        <label>Начало<input name="start" type="datetime-local"></label>
+        <label>Окончание<input name="end" type="datetime-local"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="enabled" checked>Записывать по расписанию</label>
+      <p id="job-note" class="details"></p>
+      <p class="form-error" role="alert" hidden></p>
+      <section class="now" id="now">
+        <label>Запись с текущего момента, мин. <input name="minutes" type="number" min="1" max="720" value="95"></label>
+        <button type="submit" value="now">Записать сейчас</button>
+      </section>
+      <footer class="dialog-actions">
+        <button type="button" id="delete" class="danger" hidden>Удалить из списка</button>
+        <button type="button" data-close="job-dialog">Отмена</button>
+        <button type="submit" value="schedule" class="primary">Сохранить</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="settings-dialog">
+    <form id="settings-form">
+      <div class="dialog-head">
+        <h2>Настройки</h2>
+        <button type="button" data-close="settings-dialog" aria-label="Закрыть">×</button>
+      </div>
+      <label>Имя для входа во встречу<input name="guest" maxlength="60" required></label>
+      <label>Часовой пояс расписания<input name="offset" pattern="[+\-][0-9]{2}:[0-9]{2}" placeholder="+03:00" required></label>
+      <label>Формат новых записей
+        <select name="format">
+          <option value="webm">WebM</option>
+          <option value="mp4">MP4 (H.264 и AAC)</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" name="autorun">Запускать при входе в Windows</label>
+      <div class="folder-setting">
+        <p>Папка записей <span id="settings-folder"></span></p>
+        <button type="button" id="change-folder">Изменить</button>
+      </div>
+      <p class="form-error" role="alert" hidden></p>
+      <footer class="dialog-actions">
+        <button type="button" data-close="settings-dialog">Закрыть</button>
+        <button type="submit" class="primary">Сохранить</button>
+      </footer>
+    </form>
+  </dialog>
+</body>
+</html>

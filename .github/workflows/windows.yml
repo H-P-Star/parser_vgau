@@ -1,0 +1,88 @@
+name: Windows installer
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install dependencies
+        run: |
+          npm install --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install -r parser/requirements-build.txt
+      - name: Scheduler tests
+        run: npm test
+      - name: Build and check the schedule parser
+        run: |
+          ./scripts/build-parser.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/parser_test.py build/schedule-parser/schedule-parser.exe
+      - name: Prepare FFmpeg
+        run: ./scripts/prepare-ffmpeg.ps1
+      - name: Build installer
+        run: npm run build:win
+      - name: Record and verify WebM and MP4
+        run: |
+          $sample = Join-Path $env:RUNNER_TEMP 'lecture-smoke.webm'
+          $app = Start-Process -FilePath './dist/win-unpacked/LectureRecorder.exe' -ArgumentList ('--self-test-recording "' + $sample + '"') -PassThru
+          if (-not $app.WaitForExit(60000)) {
+            $app.Kill()
+            throw 'The recording check timed out.'
+          }
+          if ($app.ExitCode -ne 0 -or -not (Test-Path $sample)) {
+            if (Test-Path "$sample.error.txt") { Get-Content "$sample.error.txt" }
+            throw 'The application did not write a video.'
+          }
+          $env:LECTURE_SMOKE_FILE = $sample
+          node -e "const b=require('node:fs').readFileSync(process.env.LECTURE_SMOKE_FILE); if(!b.includes('A_OPUS') || !(b.includes('V_VP8') || b.includes('V_VP9'))) process.exit(1);"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ffprobe = Get-ChildItem build/ffmpeg-download -Recurse -File -Filter ffprobe.exe | Select-Object -First 1
+          if (-not $ffprobe) { throw 'FFprobe is missing.' }
+          $mp4 = [IO.Path]::ChangeExtension($sample, 'mp4')
+          $info = & $ffprobe.FullName -v error -show_entries stream=codec_name -of json $mp4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $codecs = (($info -join ' ') | ConvertFrom-Json).streams.codec_name
+          if ('h264' -notin $codecs -or 'aac' -notin $codecs) {
+            throw 'The MP4 must include H.264 video and AAC audio.'
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LectureRecorder-Windows-x64
+          path: dist/LectureRecorder-*-win-x64.exe
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: LectureRecorder-Windows-x64
+          path: release
+      - name: Publish installer for tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: gh release create "$RELEASE_TAG" release/*.exe --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

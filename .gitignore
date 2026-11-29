@@ -1,0 +1,14 @@
+node_modules/
+build/
+dist/
+dist-parser/
+__pycache__/
+*.py[cod]
+*.spec
+*.doc
+*.docx
+*.pdf
+*.webm
+*.webm.part
+*.mp4
+*.mp4.part
