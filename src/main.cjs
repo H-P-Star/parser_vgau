@@ -6,7 +6,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { randomUUID } = require('node:crypto');
 const { promisify } = require('node:util');
-const { BUSY, MINUTE, dueJobs, editJob, jobStatus, mergeSchedule, safeFilename,
+const { BUSY, MINUTE, dueJobs, editJob, jobStatus, mergeSchedule, removeJob, safeFilename,
   timeZone, timestamp, wallTime } = require('./model.cjs');
 const { loadState, recoverRecordings, saveState } = require('./store.cjs');
 const { APP_ORIGIN, guardLocal, makeCaptureSession, Recording } = require('./recorder.cjs');
@@ -170,7 +170,7 @@ async function refreshSource(file, force = false) {
     if (!Array.isArray(slots) || !slots.length) throw new Error('В документе нет занятий.');
     const after = await fsp.stat(file);
     if (!sameVersion(before, after)) throw new Error('Файл изменился во время чтения. Попробуйте ещё раз.');
-    state.jobs = mergeSchedule(state.jobs, slots, Date.now(), state.settings.offset);
+    state.jobs = mergeSchedule(state.jobs, slots, Date.now(), state.settings.offset, state.deletedJobs);
     state.source = { file, updatedAt: Date.now(), size: after.size, mtimeMs: after.mtimeMs, count: slots.length };
     save();
     return { total: slots.length, links: slots.filter(slot => slot.url).length };
@@ -195,7 +195,7 @@ function checkSource(now) {
 }
 
 function startJob(job, endAt) {
-  const { folder, guest, format } = state.settings;
+  const { folder, guest, format, cleanVideo } = state.settings;
   job.attempts = (job.attempts || 0) + 1;
   try {
     fs.mkdirSync(folder, { recursive: true });
@@ -211,7 +211,7 @@ function startJob(job, endAt) {
   job.status = 'connecting';
   job.message = 'Открываю страницу лекции.';
   const recording = new Recording(captures, {
-    url: job.url, guest, tempFile: job.tempFile,
+    url: job.url, guest, cleanVideo, tempFile: job.tempFile,
     onProgress: (status, message) => {
       job.status = status;
       job.message = message;
@@ -410,7 +410,8 @@ const actions = {
       const args = app.isPackaged ? ['--background'] : [WORKDIR, '--background'];
       app.setLoginItemSettings({ openAtLogin: Boolean(values.autorun), args });
     }
-    Object.assign(state.settings, { offset, guest, autorun: Boolean(values.autorun), format: values.format });
+    Object.assign(state.settings, { offset, guest, autorun: Boolean(values.autorun),
+      format: values.format, cleanVideo: Boolean(values.cleanVideo) });
     save();
     runTick();
   },
@@ -444,10 +445,7 @@ const actions = {
     await finishJob(getJob(id), 'user');
   },
   async remove(id) {
-    const job = getJob(id);
-    if (BUSY.has(job.status)) throw new Error('Сначала остановите запись.');
-    if (job.source === 'import') throw new Error('Для занятия из расписания можно отключить автозапись.');
-    state.jobs = state.jobs.filter(item => item.id !== id);
+    removeJob(state, id);
     save();
   },
   meeting(id) {

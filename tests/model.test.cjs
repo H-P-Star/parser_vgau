@@ -3,7 +3,7 @@ const test = require('node:test');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { dueJobs, editJob, jobStatus, mergeSchedule, safeFilename, timestamp, wallTime } = require('../src/model.cjs');
+const { dueJobs, editJob, jobStatus, mergeSchedule, removeJob, safeFilename, timestamp, wallTime } = require('../src/model.cjs');
 const { loadState, recoverRecordings, saveState } = require('../src/store.cjs');
 const { keepRecording, mp4Name } = require('../src/video.cjs');
 
@@ -45,6 +45,44 @@ test('source updates keep manually edited slots and active recordings', () => {
   assert.equal(mergeSchedule([inProgress], [], start, offset)[0], inProgress);
   assert.throws(() => editJob(undefined, { ...slot, url: 'file:///something' }, offset, start));
   assert.equal(safeFilename('Лекция: курс / семинар.'), 'Лекция курс семинар');
+});
+
+test('deleted imported lessons stay deleted after restart and source refresh', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lectures-delete-'));
+  try {
+    const state = loadState(dir, dir);
+    state.jobs = mergeSchedule([], [{ ...slot, url }], start - 60_000, offset);
+    const id = state.jobs[0].id;
+    removeJob(state, id);
+    assert.equal(state.jobs.length, 0);
+    saveState(dir, state);
+    const restored = loadState(dir, dir);
+    const next = { ...slot, start: '2026-12-08T17:40', end: '2026-12-08T19:15' };
+    restored.jobs = mergeSchedule(restored.jobs, [{ ...slot, url }, next], start, offset, restored.deletedJobs);
+    assert.equal(restored.jobs.length, 1);
+    assert.equal(restored.jobs[0].start, next.start);
+    assert.deepEqual(restored.deletedJobs, [id]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('deleting a manual lesson preserves its video and refuses active recordings', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lectures-delete-video-'));
+  try {
+    const file = path.join(dir, 'saved.webm');
+    fs.writeFileSync(file, 'saved video');
+    const job = { ...slot, id: 'manual', source: 'manual', file, status: 'recording' };
+    const state = { jobs: [job], deletedJobs: [] };
+    assert.throws(() => removeJob(state, job.id), /остановите запись/);
+    job.status = 'pending';
+    removeJob(state, job.id);
+    assert.deepEqual(state.jobs, []);
+    assert.deepEqual(state.deletedJobs, []);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'saved video');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('recovery keeps the interrupted WebM and can resume before the end', () => {

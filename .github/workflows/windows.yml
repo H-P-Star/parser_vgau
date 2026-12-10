@@ -31,6 +31,8 @@ jobs:
           python -m pip install -r parser/requirements-build.txt
       - name: Scheduler tests
         run: npm test
+      - name: Guest forms and video cropping tests
+        run: npm run test:browser
       - name: Build and check the schedule parser
         run: |
           ./scripts/build-parser.ps1
@@ -58,11 +60,15 @@ jobs:
           $ffprobe = Get-ChildItem build/ffmpeg-download -Recurse -File -Filter ffprobe.exe | Select-Object -First 1
           if (-not $ffprobe) { throw 'FFprobe is missing.' }
           $mp4 = [IO.Path]::ChangeExtension($sample, 'mp4')
-          $info = & $ffprobe.FullName -v error -show_entries stream=codec_name -of json $mp4
+          $info = & $ffprobe.FullName -v error -show_entries stream=codec_name,width,height -of json $mp4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $codecs = (($info -join ' ') | ConvertFrom-Json).streams.codec_name
           if ('h264' -notin $codecs -or 'aac' -notin $codecs) {
             throw 'The MP4 must include H.264 video and AAC audio.'
+          }
+          $video = (($info -join ' ') | ConvertFrom-Json).streams | Where-Object codec_name -eq 'h264'
+          if ($video.width -ne 1920 -or $video.height -ne 1080) {
+            throw 'The recording must be 1920x1080.'
           }
       - uses: actions/upload-artifact@v4
         with:

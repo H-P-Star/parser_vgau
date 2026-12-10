@@ -5,16 +5,18 @@ const { keepRecording } = require('./video.cjs');
 
 function loadState(dir, defaultFolder) {
   const filename = path.join(dir, 'schedule.json');
-  const defaults = { folder: defaultFolder, offset: '+03:00', guest: 'Студент', autorun: false, format: 'webm' };
+  const defaults = { folder: defaultFolder, offset: '+03:00', guest: 'Студент', autorun: false,
+    format: 'webm', cleanVideo: true };
   fs.mkdirSync(dir, { recursive: true });
   try {
     const data = JSON.parse(fs.readFileSync(filename, 'utf8'));
     if (!Array.isArray(data.jobs)) throw new Error('Повреждено хранилище расписания.');
     const mp4Queue = Array.isArray(data.mp4Queue) ? data.mp4Queue : [];
-    return { ...data, mp4Queue, settings: { ...defaults, ...data.settings } };
+    const deletedJobs = Array.isArray(data.deletedJobs) ? data.deletedJobs : [];
+    return { ...data, mp4Queue, deletedJobs, settings: { ...defaults, ...data.settings } };
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
-    return { settings: defaults, jobs: [], source: null, mp4Queue: [] };
+    return { settings: defaults, jobs: [], source: null, mp4Queue: [], deletedJobs: [] };
   }
 }
 

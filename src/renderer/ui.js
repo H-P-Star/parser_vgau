@@ -93,6 +93,9 @@ function row(job) {
   } else {
     if (job.file) buttons.append(rowButton('Видео', 'Открыть видео ' + job.title, () => action('openFile', job.id)));
     buttons.append(rowButton(job.url ? 'Изменить' : '+ Ссылка', 'Изменить занятие ' + job.title, () => openJob(job.id)));
+    buttons.append(rowButton('Удалить', 'Удалить занятие ' + job.title, async event => {
+      if (confirmRemoval(job)) await action('remove', job.id, event.currentTarget);
+    }));
   }
   tools.append(buttons);
   tr.append(dateCell, title, status, tools);
@@ -150,7 +153,7 @@ function openJob(id) {
   get('job-note').textContent = job?.estimatedEnd
     ? 'Окончание рассчитано по длительности 95 минут. Можно изменить.'
     : 'Время расписания в UTC' + current.settings.offset + '.';
-  get('delete').hidden = job?.source !== 'manual';
+  get('delete').hidden = !job;
   get('now').hidden = Boolean(job);
   displayError(jobForm, '');
   jobDialog.showModal();
@@ -190,7 +193,14 @@ jobForm.addEventListener('submit', async event => {
     notify('Занятие сохранено.');
   }
 });
+function confirmRemoval(job) {
+  if (!job) return false;
+  return window.confirm('Удалить занятие «' + job.title + '» из расписания?' +
+    (job.file ? '\nСохранённое видео останется в папке записей.' : ''));
+}
+
 get('delete').addEventListener('click', async () => {
+  if (!confirmRemoval(current.jobs.find(job => job.id === editId))) return;
   if (await submit(jobForm, 'job-dialog', 'remove', editId)) notify('Занятие удалено из списка.');
 });
 
@@ -220,6 +230,7 @@ get('open-settings').addEventListener('click', () => {
   fields.guest.value = current.settings.guest;
   fields.format.value = current.settings.format;
   fields.autorun.checked = current.settings.autorun;
+  fields.cleanVideo.checked = current.settings.cleanVideo;
   displayError(settingsForm, '');
   settingsDialog.showModal();
 });
@@ -239,7 +250,7 @@ settingsForm.addEventListener('submit', async event => {
   const fields = settingsForm.elements;
   const values = {
     offset: fields.offset.value, guest: fields.guest.value, format: fields.format.value,
-    autorun: fields.autorun.checked,
+    autorun: fields.autorun.checked, cleanVideo: fields.cleanVideo.checked,
   };
   if (await submit(settingsForm, 'settings-dialog', 'settings', values)) notify('Настройки сохранены.');
 });

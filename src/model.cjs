@@ -48,7 +48,8 @@ function meetingUrl(value) {
 
 function providerOf(value) {
   const host = new URL(value).hostname;
-  if (host === 'telemost.yandex.ru' || host === 'telemost.yandex.com' || host === 'telemost.yandex.kz') {
+  if (['telemost.yandex.ru', 'telemost.yandex.com', 'telemost.yandex.kz',
+    'telemost.360.yandex.ru', 'telemost.360.yandex.com', 'telemost.360.yandex.kz'].includes(host)) {
     return 'telemost';
   }
   if (['salutejazz.ru', 'jazz.sber.ru'].includes(host)) return 'jazz';
@@ -67,11 +68,13 @@ function slotKey(slot) {
   return 'import-' + createHash('sha256').update(key).digest('hex').slice(0, 20);
 }
 
-function mergeSchedule(existing, slots, now, offset) {
+function mergeSchedule(existing, slots, now, offset, deletedJobs = []) {
   const remaining = new Map(existing.map(job => [job.id, job]));
+  const deleted = new Set(deletedJobs);
   const imported = [];
   for (const slot of slots) {
     const id = slotKey(slot);
+    if (deleted.has(id)) continue;
     const previous = remaining.get(id);
     remaining.delete(id);
     if (previous && (BUSY.has(previous.status) || DONE.has(previous.status))) {
@@ -105,6 +108,17 @@ function mergeSchedule(existing, slots, now, offset) {
     }
   }
   return imported;
+}
+
+function removeJob(state, id) {
+  const job = state.jobs.find(item => item.id === id);
+  if (!job) throw new Error('Занятие не найдено.');
+  if (BUSY.has(job.status)) throw new Error('Сначала остановите запись.');
+  if (job.source === 'import') {
+    state.deletedJobs ??= [];
+    if (!state.deletedJobs.includes(id)) state.deletedJobs.push(id);
+  }
+  state.jobs = state.jobs.filter(item => item.id !== id);
 }
 
 function editJob(previous, values, offset, now) {
@@ -156,5 +170,5 @@ function safeFilename(title) {
     .replace(/^[ .]+|[ .]+$/g, '').slice(0, 75).replace(/[ .]+$/g, '') || 'Лекция';
 }
 
-module.exports = { BUSY, DONE, MINUTE, dueJobs, editJob, jobStatus, mergeSchedule, providerOf, safeFilename,
+module.exports = { BUSY, DONE, MINUTE, dueJobs, editJob, jobStatus, mergeSchedule, providerOf, removeJob, safeFilename,
   timeZone, timestamp, wallTime };

@@ -7,7 +7,8 @@
   "main": "src/main.cjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test tests/model.test.cjs",
+    "test": "node --test tests/model.test.cjs tests/meeting.test.cjs",
+    "test:browser": "electron tests/browser.cjs",
     "build:win": "electron-builder --win nsis --x64 --publish never"
   },
   "devDependencies": {

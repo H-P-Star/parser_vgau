@@ -1,14 +1,53 @@
+# Зависимости и результаты сборки
 node_modules/
 build/
 dist/
 dist-parser/
+*.spec
+
+# Окружения Python и кеши
+.venv/
+venv/
 __pycache__/
 *.py[cod]
-*.spec
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Локальные настройки, учётные данные и файлы редакторов
+/.agents/
+/.codex/
+/.aws/
+/.idea/
+/.vscode/
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Исходные расписания и вспомогательные изображения в корне
 *.doc
 *.docx
 *.pdf
+/*.png
+/*.jpg
+/*.jpeg
+
+# Локальные данные приложения и записи
+schedule.json
+schedule.json.tmp
+*.log
 *.webm
 *.webm.part
 *.mp4
 *.mp4.part
+
+# Временные и системные файлы
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini

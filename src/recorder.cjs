@@ -1,7 +1,7 @@
 const { BrowserWindow, session } = require('electron');
 const { open, rename, unlink } = require('node:fs/promises');
 const path = require('node:path');
-const { inspect } = require('./meeting.cjs');
+const { inspect, allowsVirtualMedia } = require('./meeting.cjs');
 const { providerOf } = require('./model.cjs');
 
 const APP_ORIGIN = 'lecture-app://local';
@@ -22,14 +22,15 @@ function makeCaptureSession(registerProtocol, virtualInputs = false) {
   registerProtocol(ses.protocol);
   const isCapturer = contents => Boolean(contents && captures.has(contents.id) && contents.getURL() === CAPTURE_URL);
   function acceptsPermission(contents, permission, details = {}) {
-    if (!contents || details.isMainFrame === false) return false;
-    if (isCapturer(contents)) return permission === 'display-capture' || permission === 'media';
-    if (permission !== 'media' || !virtualInputs) return false;
-    const url = details.requestingUrl || contents.getURL();
-    return url.startsWith('https://') && providerOf(url) !== 'web';
+    if (!contents) return false;
+    if (isCapturer(contents)) return details.isMainFrame !== false &&
+      (permission === 'display-capture' || permission === 'media');
+    const meeting = [...captures.values()].some(record =>
+      record.view && !record.view.isDestroyed() && record.view.webContents === contents);
+    return meeting && allowsVirtualMedia(contents.getURL(), permission, details, virtualInputs);
   }
-  ses.setPermissionCheckHandler((contents, permission, _origin, details) =>
-    acceptsPermission(contents, permission, details));
+  ses.setPermissionCheckHandler((contents, permission, origin, details) =>
+    acceptsPermission(contents, permission, { ...details, securityOrigin: origin || details?.securityOrigin }));
   ses.setPermissionRequestHandler((contents, permission, callback, details) =>
     callback(acceptsPermission(contents, permission, details)));
   ses.setDisplayMediaRequestHandler((request, callback) => {
@@ -72,7 +73,8 @@ class Recording {
     if (this.stopping) return;
     const webPreferences = { ...browserPreferences, partition: PARTITION };
     this.view = new BrowserWindow({
-      title: 'Окно лекции', width: 1280, height: 780, autoHideMenuBar: true,
+      title: 'Окно лекции', width: 1920, height: 1080, useContentSize: true,
+      enableLargerThanScreen: true, autoHideMenuBar: true,
       show: false, backgroundColor: '#0d1727', webPreferences,
     });
     this.capture = new BrowserWindow({
@@ -119,6 +121,8 @@ class Recording {
     });
 
     this.view.showInactive();
+    this.view.setContentSize(1920, 1080);
+    remote.setZoomFactor(1);
     this.captures.set(local.id, this);
     this.captureId = local.id;
     await Promise.all([
@@ -130,18 +134,22 @@ class Recording {
       await timeout(remote.executeJavaScript('window.startDemo()', true), 5000,
         'Не удалось запустить тестовый звук.');
     }
-    this.startingCapture = timeout(local.executeJavaScript('window.capture.start()', true), 15_000,
+    const cleanVideo = Boolean(this.options.cleanVideo && providerOf(url) !== 'web' && !test);
+    const initial = await inspect(remote, url, guest, test).catch(() => ({ status: 'waiting', area: null }));
+    if (this.stopping) return;
+    local.send('recording:region', initial.area);
+    this.startingCapture = timeout(local.executeJavaScript('window.capture.start(' + cleanVideo + ')', true), 15_000,
       'Захват вкладки не запустился.');
     await this.startingCapture;
     if (this.stopping) return;
     this.options.onProgress('recording', 'Запись запущена. Ожидаю подключение к лекции.');
-    const status = await inspect(remote, url, guest, test).catch(() => 'waiting');
-    this.progress(status);
+    this.progress(initial.status);
     const check = async () => {
       if (this.stopping) return;
-      const status = await inspect(remote, url, guest, test).catch(() => 'waiting');
+      const result = await inspect(remote, url, guest, test).catch(() => ({ status: 'waiting', area: null }));
       if (!this.stopping) {
-        this.progress(status);
+        local.send('recording:region', result.area);
+        this.progress(result.status);
         this.inspector = setTimeout(check, 2000);
       }
     };
