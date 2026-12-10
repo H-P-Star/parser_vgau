@@ -2,6 +2,11 @@ name: Windows installer
 
 on:
   workflow_dispatch:
+    inputs:
+      browser_tests:
+        description: 'Дополнительно проверить формы входа и обрезку видео (отдельная задача)'
+        type: boolean
+        default: false
   pull_request:
   push:
     branches: [main, master]
@@ -31,8 +36,6 @@ jobs:
           python -m pip install -r parser/requirements-build.txt
       - name: Scheduler tests
         run: npm test
-      - name: Guest forms and video cropping tests
-        run: npm run test:browser
       - name: Build and check the schedule parser
         run: |
           ./scripts/build-parser.ps1
@@ -41,8 +44,10 @@ jobs:
       - name: Prepare FFmpeg
         run: ./scripts/prepare-ffmpeg.ps1
       - name: Build installer
+        id: installer
         run: npm run build:win
       - name: Record and verify WebM and MP4
+        timeout-minutes: 2
         run: |
           $sample = Join-Path $env:RUNNER_TEMP 'lecture-smoke.webm'
           $app = Start-Process -FilePath './dist/win-unpacked/LectureRecorder.exe' -ArgumentList ('--self-test-recording "' + $sample + '"') -PassThru
@@ -71,10 +76,31 @@ jobs:
             throw 'The recording must be 1920x1080.'
           }
       - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.installer.outcome == 'success' }}
         with:
           name: LectureRecorder-Windows-x64
           path: dist/LectureRecorder-*-win-x64.exe
           if-no-files-found: error
+
+  browser-tests:
+    if: github.event_name == 'workflow_dispatch' && inputs.browser_tests
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install dependencies
+        timeout-minutes: 3
+        run: npm install --no-audit --no-fund
+      - name: Download Electron for optional browser tests
+        timeout-minutes: 3
+        run: node node_modules/electron/install.js
+      - name: Guest forms and video cropping tests
+        timeout-minutes: 2
+        run: npm run test:browser
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

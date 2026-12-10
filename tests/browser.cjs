@@ -5,6 +5,7 @@ const { inspectPage, recordingAreaPage, rules } = require('../src/meeting.cjs');
 
 // The same checks can run in Electron or through a Playwright page adapter.
 async function runBrowserChecks(page) {
+  console.log('START: guest forms and permission dialogs');
   const inspect = provider => page.evaluate('(' + inspectPage.toString() + ')(' +
     JSON.stringify({ ...rules[provider], provider, guest: 'Иван Тестовый' }) + ')');
   await page.setContent(`
@@ -49,6 +50,7 @@ async function runBrowserChecks(page) {
   const html = fs.readFileSync(path.join(__dirname, '../src/renderer/index.html'), 'utf8')
     .replace(/<script[\s\S]*?<\/script>/g, '').replace(/<link[^>]*>/g, '')
     .replace(/<meta[^>]*Content-Security-Policy[^>]*>/g, '');
+  console.log('START: schedule interface');
   await page.setContent(html);
   await page.evaluate(() => {
     const state = { source: null, clock: '2026-12-10T12:00',
@@ -78,6 +80,7 @@ async function runBrowserChecks(page) {
   assert.equal(await page.evaluate(() => document.querySelector('[name="cleanVideo"]').checked), true);
   console.log('PASS: delete imported/manual lessons in UI, protect active recording, clean-video setting');
 
+  console.log('START: recording area');
   await page.setContent(`
     <style>body{margin:0}aside{position:absolute;width:320px;height:1080px;background:red}
     canvas{position:absolute;left:320px;top:80px;width:1280px;height:720px}</style>
@@ -93,6 +96,7 @@ async function runBrowserChecks(page) {
 
   const script = fs.readFileSync(path.join(__dirname, '../src/renderer/capture.js'), 'utf8');
   for (const mode of ['clean', 'whole', 'waiting']) {
+    console.log('START: Full HD recording, ' + mode + ' mode');
     await page.setContent('<title>Capture test</title>');
     const result = await page.evaluate(async ({ script, mode }) => {
       const source = document.createElement('canvas');
@@ -167,7 +171,20 @@ async function runBrowserChecks(page) {
 module.exports = { runBrowserChecks };
 
 if (require.main === module) {
+  console.log('START: Electron browser checks (limit: 120 seconds)');
   const { app, BrowserWindow } = require('electron');
+  let operation = 'waiting for Electron';
+  const deadline = setTimeout(() => {
+    console.error('TIMEOUT: browser checks exceeded 120 seconds; last operation: ' + operation);
+    app.exit(1);
+  }, 120_000);
+  function bounded(promise, name, ms) {
+    operation = name;
+    let timer;
+    return Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('TIMEOUT: ' + name + ' (' + ms / 1000 + ' seconds)')), ms);
+    })]).finally(() => clearTimeout(timer));
+  }
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
   app.whenReady().then(async () => {
     const win = new BrowserWindow({ width: 1920, height: 1080, useContentSize: true,
@@ -175,10 +192,14 @@ if (require.main === module) {
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
     try {
       await runBrowserChecks({
-        setContent: html => win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)),
-        evaluate: (fn, argument) => win.webContents.executeJavaScript(typeof fn === 'string'
+        setContent: html => bounded(win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)),
+          'load test page', 10_000),
+        evaluate: (fn, argument) => bounded(win.webContents.executeJavaScript(typeof fn === 'string'
           ? fn : '(' + fn.toString() + ')(' + JSON.stringify(argument) + ')', true),
+          'execute browser check', 30_000),
       });
+      clearTimeout(deadline);
+      console.log('PASS: all browser checks completed');
       app.exit(0);
     } catch (error) {
       console.error(error); app.exit(1);
